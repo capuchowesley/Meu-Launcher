@@ -1,0 +1,1105 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Launcher minimalista com aparência de terminal: atalhos, buscas, rede, ligações e SMS.">
+<meta name="theme-color" content="#12151a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Launcher">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<title>Terminal launcher</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap">
+<style>
+/* Layout: coluna única em altura total — barra fina de título, atalhos, saída rolável e prompt fixo embaixo. */
+:root {
+  --bg: #12151a;
+  --surface: #181c23;
+  --line: #262b34;
+  --fg: #cfd5df;
+  --dim: #7b8494;
+  --accent: #7fb8a4;
+  --warn: #e0b469;
+  --err: #e58a8a;
+  --link: #8aaae6;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #f5f6f8; --surface: #ffffff; --line: #dfe3e9; --fg: #232a35; --dim: #667082;
+    --accent: #2c7a65; --warn: #9a6a14; --err: #b93f3f; --link: #34599f;
+    color-scheme: light;
+  }
+}
+:root[data-theme="light"] {
+  --bg: #f5f6f8; --surface: #ffffff; --line: #dfe3e9; --fg: #232a35; --dim: #667082;
+  --accent: #2c7a65; --warn: #9a6a14; --err: #b93f3f; --link: #34599f;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --bg: #12151a; --surface: #181c23; --line: #262b34; --fg: #cfd5df; --dim: #7b8494;
+  --accent: #7fb8a4; --warn: #e0b469; --err: #e58a8a; --link: #8aaae6;
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { height: 100%; box-sizing: border-box; }
+body {
+  height: 100%;
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: var(--fs, 14px)/1.55 var(--mono);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  -webkit-text-size-adjust: 100%;
+}
+::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+
+#wall { position: fixed; inset: 0; z-index: -1; background-size: cover; background-position: center; background-repeat: no-repeat; }
+#wall::after { content: ""; position: absolute; inset: 0; background: var(--bg); opacity: var(--wall-dim, .78); }
+.cp {
+  font: inherit; font-size: 11.5px; color: var(--dim); background: transparent; border: 1px solid var(--line);
+  border-radius: 5px; padding: 0 8px; margin-left: 4px; cursor: pointer;
+}
+.cp:hover { color: var(--accent); border-color: var(--accent); }
+.cp:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.app { display: flex; flex-direction: column; height: 100%; max-width: 920px; margin: 0 auto; min-height: 0; }
+
+.bar {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 14px 0 10px; color: var(--dim); font-size: 12px; letter-spacing: .03em;
+  border-bottom: 1px solid var(--line);
+}
+.bar .who { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.bar .who b { color: var(--fg); font-weight: 500; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; }
+.bar .right { display: flex; align-items: center; gap: 14px; flex: none; }
+#net::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: var(--accent); }
+#net.bad::before { background: var(--err); }
+#clock { font-variant-numeric: tabular-nums; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 0 4px; }
+.chip {
+  color: var(--dim); background: var(--surface); border: 1px solid var(--line); border-radius: 6px;
+  padding: 3px 10px; font-size: 12.5px; text-decoration: none; transition: color .12s, border-color .12s;
+}
+.chip:hover { color: var(--accent); border-color: var(--accent); }
+.chip:focus-visible, .stop:focus-visible, .lnk:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+#screen {
+  flex: 1; min-height: 0; overflow-y: auto; padding: 10px 0 12px; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+}
+.line { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.55em; }
+.acc { color: var(--accent); }
+.dim { color: var(--dim); }
+.warn { color: var(--warn); }
+.err { color: var(--err); }
+.lnk { color: var(--link); text-decoration: underline; text-underline-offset: 3px; }
+
+.prompt, .stopbar { display: flex; align-items: center; gap: 1ch; padding: 10px 0 14px; border-top: 1px solid var(--line); }
+.prompt:focus-within { border-top-color: var(--accent); }
+.ps1 { color: var(--accent); white-space: nowrap; font-weight: 500; }
+#cmd {
+  flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; padding: 0;
+  color: var(--fg); font: inherit; caret-color: var(--accent);
+}
+#cmd::placeholder { color: var(--dim); opacity: .7; }
+.stop {
+  font: inherit; color: var(--warn); background: transparent; border: 1px solid var(--line);
+  border-radius: 6px; padding: 4px 12px; cursor: pointer;
+}
+.stop:hover { border-color: var(--warn); }
+
+@media (max-width: 520px) {
+  #cmd { font-size: 16px; }
+  .bar .right { gap: 10px; }
+}
+
+/* base do app (fora do Claude não existe o reset padrão da página) */
+[hidden] { display: none !important; }
+img { max-width: 100%; }
+:root { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+</style>
+</head>
+<body>
+
+<div id="wall" aria-hidden="true" hidden></div>
+<input type="file" id="wallfile" accept="image/*" hidden>
+<div class="app">
+  <header class="bar">
+    <div class="who"><span class="dot" aria-hidden="true"></span><b id="who">user@launcher</b><span>~</span></div>
+    <div class="right"><span id="net">online</span><span id="clock">--:--</span></div>
+  </header>
+  <nav class="chips" id="chips" aria-label="Atalhos"></nav>
+  <main id="screen" aria-live="polite" aria-label="Saída do terminal"></main>
+  <form class="prompt" id="prompt" autocomplete="off">
+    <label class="ps1" id="ps1" for="cmd">~ ❯</label>
+    <input id="cmd" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="digite um comando">
+  </form>
+  <div class="stopbar" id="stopbar" hidden>
+    <button class="stop" id="stop" type="button">^C  interromper</button>
+    <span class="dim">executando…</span>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  const $ = s => document.querySelector(s);
+  const screen = $('#screen'), input = $('#cmd'), form = $('#prompt'), stopbar = $('#stopbar'),
+        chipsEl = $('#chips'), clockEl = $('#clock'), netEl = $('#net');
+  const root = document.documentElement;
+  const canHover = matchMedia('(hover:hover)').matches;
+  const T0 = Date.now();
+  /* ponte com o app Android (Capacitor). Fora do app, vale null e tudo cai no comportamento do navegador. */
+  const Native = (function () {
+    try {
+      const C = window.Capacitor;
+      if (C && C.isNativePlatform && C.isNativePlatform() && C.registerPlugin) return C.registerPlugin('Launcher');
+    } catch (e) {}
+    return null;
+  })();
+
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem('tl_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem('tl_' + k, JSON.stringify(v)); } catch (e) {} }
+  };
+
+  /* ---------- tema ---------- */
+  function applyTheme(t) { if (t === 'dark' || t === 'light') root.setAttribute('data-theme', t); else root.removeAttribute('data-theme'); }
+  let savedTheme = store.get('theme', 'auto');
+  if (savedTheme === 'dark' || savedTheme === 'light') applyTheme(savedTheme);
+  const SKIN_KEYS = ['bg', 'surface', 'line', 'fg', 'dim', 'accent', 'warn', 'err', 'link'];
+  const SKINS = {
+    nord:      { scheme: 'dark',  bg: '#2e3440', surface: '#3b4252', line: '#4c566a', fg: '#d8dee9', dim: '#98a3b8', accent: '#88c0d0', warn: '#ebcb8b', err: '#d57780', link: '#81a1c1' },
+    dracula:   { scheme: 'dark',  bg: '#282a36', surface: '#303341', line: '#44475a', fg: '#f8f8f2', dim: '#9aa1c7', accent: '#bd93f9', warn: '#f1fa8c', err: '#ff6e6e', link: '#8be9fd' },
+    gruvbox:   { scheme: 'dark',  bg: '#282828', surface: '#32302f', line: '#504945', fg: '#ebdbb2', dim: '#a89984', accent: '#b8bb26', warn: '#fabd2f', err: '#fb4934', link: '#83a598' },
+    tokyo:     { scheme: 'dark',  bg: '#1a1b26', surface: '#20222f', line: '#2f334d', fg: '#c0caf5', dim: '#7e87b3', accent: '#7aa2f7', warn: '#e0af68', err: '#f7768e', link: '#7dcfff' },
+    solarized: { scheme: 'dark',  bg: '#002b36', surface: '#073642', line: '#1a4a57', fg: '#a2b1b1', dim: '#7f969b', accent: '#2aa198', warn: '#d0a000', err: '#e0504d', link: '#3b9ae0' },
+    matrix:    { scheme: 'dark',  bg: '#050805', surface: '#0b120b', line: '#16301a', fg: '#8fdc8f', dim: '#58a363', accent: '#39ff6a', warn: '#d7e15a', err: '#ff6b6b', link: '#5fd7a7' },
+    amber:     { scheme: 'dark',  bg: '#14100a', surface: '#1c1610', line: '#3a2d1a', fg: '#f0b45a', dim: '#ad8645', accent: '#ffb000', warn: '#ffd27a', err: '#ff7a59', link: '#e0a24a' },
+    rose:      { scheme: 'dark',  bg: '#1d1619', surface: '#261c21', line: '#3c2b32', fg: '#f1dfe4', dim: '#b0919d', accent: '#f4a3bf', warn: '#f2c38b', err: '#f27d8b', link: '#c8a2e8' },
+    ocean:     { scheme: 'dark',  bg: '#0b1620', surface: '#101f2c', line: '#1d3446', fg: '#cfe3f1', dim: '#83a0b5', accent: '#4cc9f0', warn: '#ffd166', err: '#ef6f6c', link: '#8ab4f8' },
+    paper:     { scheme: 'light', bg: '#fafaf8', surface: '#ffffff', line: '#e1e0da', fg: '#2b2b28', dim: '#6a6a62', accent: '#1f6f8b', warn: '#94620f', err: '#b3362f', link: '#3563a8' }
+  };
+  function applySkin(name) {
+    SKIN_KEYS.forEach(k => root.style.removeProperty('--' + k));
+    root.style.removeProperty('color-scheme');
+    const s = SKINS[name];
+    if (!s) { root.removeAttribute('data-skin'); applyCustom(); return; }
+    SKIN_KEYS.forEach(k => root.style.setProperty('--' + k, s[k]));
+    root.style.setProperty('color-scheme', s.scheme);
+    root.setAttribute('data-skin', name);
+    applyCustom();
+  }
+  /* cores próprias do usuário: ficam por cima do tema */
+  let custom = {};
+  (function () {
+    const s = store.get('custom', null);
+    if (!s || typeof s !== 'object' || Array.isArray(s)) return;
+    SKIN_KEYS.forEach(k => {
+      const v = s[k];
+      if (typeof v === 'string' && /^[#\w\s(),.%\/-]{1,40}$/.test(v) && (!(window.CSS && CSS.supports) || CSS.supports('color', v))) custom[k] = v;
+    });
+  })();
+  function applyCustom() { Object.keys(custom).forEach(k => root.style.setProperty('--' + k, custom[k])); }
+  function clearCustom() { custom = {}; store.set('custom', custom); }
+  const savedSkin = store.get('skin', null);
+  if (savedSkin && SKINS[savedSkin]) applySkin(savedSkin); else applyCustom();
+  function currentTheme() {
+    return root.getAttribute('data-skin') || root.getAttribute('data-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  }
+
+  /* ---------- atalhos ---------- */
+  const DEFAULTS = {
+    claude: 'https://claude.ai', github: 'https://github.com', youtube: 'https://www.youtube.com',
+    gmail: 'https://mail.google.com', maps: 'https://maps.google.com', drive: 'https://drive.google.com',
+    wikipedia: 'https://pt.wikipedia.org', tradutor: 'https://translate.google.com'
+  };
+  function safeUrl(u) {
+    try { const x = new URL(u); return (x.protocol === 'https:' || x.protocol === 'http:') ? x.href.replace(/\/$/, '') : null; } catch (e) { return null; }
+  }
+  function loadApps() {
+    const s = store.get('apps', null);
+    if (s && typeof s === 'object' && !Array.isArray(s)) {
+      const o = {};
+      for (const k in s) if (/^[a-z0-9_-]{1,20}$/.test(k) && safeUrl(s[k])) o[k] = safeUrl(s[k]);
+      return o;
+    }
+    return Object.assign({}, DEFAULTS);
+  }
+  let apps = loadApps();
+  function saveApps() { store.set('apps', apps); }
+  function renderChips() {
+    chipsEl.textContent = '';
+    Object.keys(apps).forEach(k => {
+      const a = document.createElement('a');
+      a.className = 'chip'; a.href = apps[k]; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = k;
+      chipsEl.appendChild(a);
+    });
+  }
+
+  /* ---------- saída ---------- */
+  function scrollDown() { screen.scrollTop = screen.scrollHeight; }
+  function out(parts, cls) {
+    const d = document.createElement('div');
+    d.className = 'line' + (cls ? ' ' + cls : '');
+    if (typeof parts === 'string') d.textContent = parts;
+    else parts.forEach(p => { const s = document.createElement('span'); s.textContent = p[0]; if (p[1]) s.className = p[1]; if (p[2]) s.style.color = p[2]; d.appendChild(s); });
+    screen.appendChild(d); scrollDown(); return d;
+  }
+  function echo(text) { out([[cfg.prompt + ' ', 'acc'], [text]]); }
+  function openUrl(label, url) {
+    const d = out([['→ ', 'acc'], [label + '  ']]);
+    const a = document.createElement('a');
+    a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.className = 'lnk';
+    a.textContent = url.replace(/^https?:\/\//, '');
+    d.appendChild(a);
+    try { const b = a.cloneNode(); b.style.display = 'none'; document.body.appendChild(b); b.click(); b.remove(); } catch (e) {}
+  }
+
+  /* ---------- util ---------- */
+  function fnv(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return h >>> 0; }
+  const PUB = [3, 13, 18, 23, 34, 35, 44, 52, 54, 76, 104, 142, 151, 185, 200];
+  function resolveHost(host) {
+    const h = host.toLowerCase();
+    if (h === 'localhost') return '127.0.0.1';
+    const m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (m) return m.slice(1).every(x => +x <= 255) ? h : null;
+    if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(h)) return null;
+    const x = fnv(h);
+    return [PUB[x % PUB.length], (x >>> 8) % 256, (x >>> 16) % 256, ((x >>> 24) % 253) + 1].join('.');
+  }
+  function baseLatency(ip) { return ip.startsWith('127.') ? 0.05 : 8 + (fnv(ip) % 52); }
+  function fmtMs(t) { return t < 1 ? t.toFixed(3) : t.toFixed(1); }
+  function fmtBytes(n) { return n < 1048576 ? (n / 1024).toFixed(1) + ' KiB' : (n / 1048576).toFixed(1) + ' MiB'; }
+  let abort = false, wake = null, busy = false;
+  const wait = ms => new Promise(r => { const t = setTimeout(() => { wake = null; r(); }, ms); wake = () => { clearTimeout(t); wake = null; r(); }; });
+  function interrupt() { abort = true; if (wake) wake(); }
+  async function longRun(fn) {
+    abort = false; busy = true; form.hidden = true; stopbar.hidden = false;
+    try { await fn(); } finally { busy = false; form.hidden = false; stopbar.hidden = true; if (canHover) input.focus(); scrollDown(); }
+  }
+  const SIM_NOTE = 'simulado: navegadores não enviam ICMP nem expõem interfaces de rede';
+
+  /* ---------- calculadora sem eval ---------- */
+  function calc(src) {
+    const t = src.match(/\d+\.?\d*|\.\d+|\*\*|[-+*/%()]/g) || []; let i = 0;
+    const peek = () => t[i], next = () => t[i++];
+    function prim() { const x = next(); if (x === '(') { const v = expr(); if (next() !== ')') throw 0; return v; } if (x === undefined || !/^[\d.]/.test(x)) throw 0; return parseFloat(x); }
+    function un() { if (peek() === '-') { next(); return -un(); } if (peek() === '+') { next(); return un(); } return pow(); }
+    function pow() { const b = prim(); if (peek() === '**') { next(); return Math.pow(b, un()); } return b; }
+    function term() { let v = un(); while (['*', '/', '%'].includes(peek())) { const o = next(), r = un(); v = o === '*' ? v * r : o === '/' ? v / r : v % r; } return v; }
+    function expr() { let v = term(); while (peek() === '+' || peek() === '-') { const o = next(), r = term(); v = o === '+' ? v + r : v - r; } return v; }
+    const v = expr(); if (i !== t.length) throw 0; return v;
+  }
+
+  /* ---------- comandos ---------- */
+  const C = {};
+  const GROUPS = [['launcher', 'launcher'], ['com', 'comunicação'], ['rede', 'rede (simulada)'], ['visual', 'visual'], ['sistema', 'sistema']];
+  function cmd(name, group, usage, desc, run) { C[name] = { group, usage, desc, run }; }
+  const ALIAS = { ll: 'ls', apps: 'ls', ip: 'ifconfig', ipconfig: 'ifconfig', cls: 'clear', dig: 'nslookup', host: 'nslookup',
+                  tracert: 'traceroute', tracepath: 'traceroute', man: 'help', '?': 'help', search: 'g', google: 'g', youtube: 'yt', wiki: 'w',
+                  ligar: 'call', msg: 'sms', contatos: 'contacts', themes: 'theme', tema: 'theme', papel: 'wallpaper', notif: 'notify', lembrete: 'remind',
+                  cor: 'color', cores: 'color', fonte: 'font', tamanho: 'fontsize', msgs: 'inbox', perm: 'perms' };
+
+  cmd('help', 'sistema', 'help', 'mostra esta lista', () => {
+    GROUPS.forEach(([g, label]) => {
+      out(label, 'dim');
+      Object.keys(C).filter(k => C[k].group === g).forEach(k => out([['  ' + C[k].usage.padEnd(20), 'acc'], [C[k].desc]]));
+      out('');
+    });
+    out('Tab completa · ↑ ↓ histórico · Ctrl+L limpa · Ctrl+C interrompe.', 'dim');
+    out('Digitar o nome de um atalho abre o site direto.', 'dim');
+  });
+  cmd('ls', 'launcher', 'ls', 'lista os atalhos', () => {
+    const ks = Object.keys(apps);
+    if (!ks.length) return out('nenhum atalho. Use: add nome url', 'dim');
+    const w = Math.max.apply(null, ks.map(k => k.length)) + 2;
+    ks.forEach(k => out([[k.padEnd(w), 'acc'], [apps[k].replace(/^https?:\/\//, ''), 'dim']]));
+  });
+  cmd('open', 'launcher', 'open <atalho|url>', 'abre um atalho ou endereço', args => {
+    const t = args[0];
+    if (!t) return out('uso: open <atalho|url>', 'err');
+    const k = t.toLowerCase();
+    if (apps[k]) return openUrl(k, apps[k]);
+    const u = safeUrl(/^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : 'https://' + t);
+    if (u && /\./.test(t)) return openUrl(t, u);
+    out('open: ' + t + ': atalho não encontrado', 'err');
+  });
+  cmd('add', 'launcher', 'add <nome> <url>', 'cria um atalho', args => {
+    const n = args[0], u = args[1];
+    if (!n || !u) return out('uso: add <nome> <url>', 'err');
+    const k = n.toLowerCase();
+    if (!/^[a-z0-9_-]{1,20}$/.test(k)) return out('nome inválido: use letras, números, - ou _ (até 20 caracteres)', 'err');
+    if (C[k] || ALIAS[k]) return out('"' + k + '" é um comando reservado', 'err');
+    const url = safeUrl(/^[a-z][a-z0-9+.-]*:\/\//i.test(u) ? u : 'https://' + u);
+    if (!url) return out('endereço inválido', 'err');
+    apps[k] = url; saveApps(); renderChips();
+    out([['atalho criado: ', 'dim'], [k, 'acc']]);
+  });
+  cmd('rm', 'launcher', 'rm <atalho>', 'remove um atalho', args => {
+    const k = (args[0] || '').toLowerCase();
+    if (!k) return out('uso: rm <atalho>', 'err');
+    if (!apps[k]) return out('rm: ' + k + ': atalho não encontrado', 'err');
+    delete apps[k]; saveApps(); renderChips();
+    out([['removido: ', 'dim'], [k, 'acc']]);
+  });
+  cmd('reset', 'launcher', 'reset', 'restaura os atalhos padrão', () => {
+    apps = Object.assign({}, DEFAULTS); saveApps(); renderChips(); out('atalhos padrão restaurados', 'dim');
+  });
+  const SEARCH = {
+    g: ['Google', 'https://www.google.com/search?q='],
+    ddg: ['DuckDuckGo', 'https://duckduckgo.com/?q='],
+    yt: ['YouTube', 'https://www.youtube.com/results?search_query='],
+    maps: ['Maps', 'https://www.google.com/maps/search/'],
+    w: ['Wikipédia', 'https://pt.wikipedia.org/w/index.php?search=']
+  };
+  Object.keys(SEARCH).forEach(k => {
+    if (k === 'maps') return; // "maps" já é um atalho; usa "maps" + busca abaixo
+    cmd(k, 'launcher', k + ' <busca>', 'busca no ' + SEARCH[k][0], args => {
+      if (!args.length) return out('uso: ' + k + ' <termos>', 'err');
+      openUrl(SEARCH[k][0] + ': ' + args.join(' '), SEARCH[k][1] + encodeURIComponent(args.join(' ')));
+    });
+  });
+
+  /* rede */
+  cmd('ifconfig', 'rede', 'ifconfig', 'interfaces de rede', () => {
+    const ua = navigator.userAgent, h1 = fnv(ua), h2 = fnv(ua + '#'), c = navigator.connection, up = navigator.onLine;
+    const iface = c && c.type === 'cellular' ? 'rmnet0' : c && c.type === 'ethernet' ? 'eth0' : 'wlan0';
+    const hx = x => (x & 0xffff).toString(16);
+    const mac = [((h1 & 0xfe) | 0x02), (h1 >>> 8) & 255, (h1 >>> 16) & 255, h2 & 255, (h2 >>> 8) & 255, (h2 >>> 16) & 255]
+      .map(b => b.toString(16).padStart(2, '0')).join(':');
+    const ip = '192.168.0.' + (20 + (h1 % 200));
+    const el = (Date.now() - T0) / 1000;
+    const rxp = 18342 + Math.floor(el * 23), txp = 9120 + Math.floor(el * 11);
+    const ind = '        ';
+    out([['lo', 'acc'], [': flags=73<UP,LOOPBACK,RUNNING>  mtu 65536']]);
+    out([[ind + 'inet '], ['127.0.0.1', 'warn'], ['  netmask 255.0.0.0']]);
+    out(ind + 'loop  txqueuelen 1000  (Local Loopback)', 'dim');
+    out('');
+    out([[iface, 'acc'], [up ? ': flags=4163<UP,BROADCAST,RUNNING,MULTICAST>  mtu 1500' : ': flags=4099<UP,BROADCAST,MULTICAST>  mtu 1500']]);
+    out([[ind + 'inet '], [ip, 'warn'], ['  netmask 255.255.255.0  broadcast 192.168.0.255']]);
+    out(ind + 'inet6 fe80::' + hx(h1) + ':' + hx(h1 >>> 16) + ':' + hx(h2) + ':' + hx(h2 >>> 16) + '  prefixlen 64  scopeid 0x20<link>');
+    out(ind + 'ether ' + mac + '  txqueuelen 1000  (Ethernet)', 'dim');
+    out(ind + 'RX packets ' + rxp + '  bytes ' + rxp * 1210 + ' (' + fmtBytes(rxp * 1210) + ')');
+    out(ind + 'TX packets ' + txp + '  bytes ' + txp * 140 + ' (' + fmtBytes(txp * 140) + ')');
+    if (c && (c.effectiveType || c.downlink)) {
+      out([[ind + 'link ', 'dim'], [(c.effectiveType || '?') + ' · ' + (c.downlink != null ? c.downlink + ' Mb/s' : '') + ' · rtt ' + (c.rtt != null ? c.rtt + ' ms' : 'n/d') + '  (medido pelo navegador)', 'dim']]);
+    }
+    out('');
+    out(SIM_NOTE, 'dim');
+  });
+
+  cmd('ping', 'rede', 'ping [-c n] <host>', 'testa a latência até um host', async args => {
+    let count = 4, host = null;
+    for (let i = 0; i < args.length; i++) {
+      if (args[i] === '-c') count = parseInt(args[++i], 10); else if (!args[i].startsWith('-')) host = args[i];
+    }
+    if (!host) return out('uso: ping [-c n] <host>', 'err');
+    if (!(count >= 1)) count = 4;
+    count = Math.min(count, 20);
+    const ip = resolveHost(host);
+    if (!ip) return out('ping: ' + host + ': nome ou serviço desconhecido', 'err');
+    await longRun(async () => {
+      out('PING ' + host + ' (' + ip + ') 56(84) bytes of data.');
+      const base = baseLatency(ip), ttl = ip.startsWith('127.') ? 64 : 48 + (fnv(ip) % 12), times = [], t0 = performance.now();
+      for (let i = 0; i < count; i++) {
+        await wait(i ? 900 : 350);
+        if (abort) break;
+        const t = Math.max(0.03, base + (Math.random() - 0.4) * base * 0.18 + (Math.random() < 0.1 ? base * 0.4 : 0));
+        times.push(t);
+        out([['64 bytes from ', 'dim'], [ip, 'warn'], [': icmp_seq=' + (i + 1) + ' ttl=' + ttl + ' time='], [fmtMs(t) + ' ms', 'acc']]);
+      }
+      if (abort) out('^C', 'dim');
+      out('--- ' + host + ' ping statistics ---');
+      const n = times.length;
+      if (!n) { out('0 packets transmitted, 0 received', 'dim'); return; }
+      const min = Math.min.apply(null, times), max = Math.max.apply(null, times), avg = times.reduce((a, b) => a + b, 0) / n;
+      const mdev = Math.sqrt(Math.max(0, times.reduce((a, b) => a + b * b, 0) / n - avg * avg));
+      out(n + ' packets transmitted, ' + n + ' received, 0% packet loss, time ' + Math.round(performance.now() - t0) + 'ms');
+      out('rtt min/avg/max/mdev = ' + [min, avg, max, mdev].map(fmtMs).join('/') + ' ms');
+      out(SIM_NOTE, 'dim');
+    });
+  });
+
+  cmd('traceroute', 'rede', 'traceroute <host>', 'mostra o caminho até um host', async args => {
+    const host = args.find(a => !a.startsWith('-'));
+    if (!host) return out('uso: traceroute <host>', 'err');
+    const ip = resolveHost(host);
+    if (!ip) return out('traceroute: ' + host + ': nome ou serviço desconhecido', 'err');
+    await longRun(async () => {
+      out('traceroute to ' + host + ' (' + ip + '), 30 hops max, 60 byte packets');
+      const h = fnv(ip), hops = 6 + (h % 4), base = baseLatency(ip);
+      for (let i = 1; i <= hops; i++) {
+        await wait(420);
+        if (abort) { out('^C', 'dim'); return; }
+        const last = i === hops;
+        let addr;
+        if (i === 1) addr = '192.168.0.1';
+        else if (last) addr = ip;
+        else if (i === 2) addr = '10.' + ((h >>> 3) % 256) + '.' + ((h >>> 11) % 256) + '.1';
+        else addr = [PUB[(h >>> i) % PUB.length], (h >>> (i + 3)) % 256, (h >>> (i + 6)) % 256, ((h >>> (i + 9)) % 253) + 1].join('.');
+        if (!last && i > 2 && ((h >>> i) % 7 === 0)) { out(String(i).padStart(2) + '  * * *', 'dim'); continue; }
+        const lat = i === 1 ? 1.2 : Math.max(2, (base * i) / hops);
+        const ts = [0, 1, 2].map(() => fmtMs(lat * (0.92 + Math.random() * 0.16)) + ' ms').join('  ');
+        out([[String(i).padStart(2) + '  ', 'dim'], [addr.padEnd(16), 'warn'], [ts]]);
+      }
+      out(SIM_NOTE, 'dim');
+    });
+  });
+
+  cmd('nslookup', 'rede', 'nslookup <host>', 'resolve um nome (DNS)', args => {
+    const host = args[0];
+    if (!host) return out('uso: nslookup <host>', 'err');
+    const ip = resolveHost(host);
+    if (!ip) return out("** server can't find " + host + ': NXDOMAIN', 'err');
+    out('Server:   192.168.0.1', 'dim');
+    out('Address:  192.168.0.1#53', 'dim');
+    out('');
+    out('Non-authoritative answer:');
+    out([['Name:     '], [host, 'acc']]);
+    out([['Address:  '], [ip, 'warn']]);
+    out('');
+    out(SIM_NOTE, 'dim');
+  });
+
+  /* sistema */
+  cmd('neofetch', 'sistema', 'neofetch', 'resumo deste dispositivo', () => {
+    const ua = navigator.userAgent;
+    const br = (ua.match(/Edg\/(\d+)/) && 'Edge ' + RegExp.$1) || (ua.match(/OPR\/(\d+)/) && 'Opera ' + RegExp.$1) ||
+               (ua.match(/Firefox\/(\d+)/) && 'Firefox ' + RegExp.$1) || (ua.match(/Chrome\/(\d+)/) && 'Chrome ' + RegExp.$1) ||
+               (ua.match(/Version\/(\d+).*Safari/) && 'Safari ' + RegExp.$1) || 'desconhecido';
+    const os = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || 'desconhecido';
+    const rows = [
+      ['SO', os], ['Navegador', br], ['Tela', screen_size()], ['Núcleos', String(navigator.hardwareConcurrency || 'n/d')],
+      ['Memória', navigator.deviceMemory ? '≥ ' + navigator.deviceMemory + ' GB' : 'n/d'], ['Idioma', navigator.language || 'n/d'],
+      ['Fuso', (Intl.DateTimeFormat().resolvedOptions().timeZone) || 'n/d'], ['Tema', currentTheme()],
+      ['Rede', navigator.onLine ? 'online' : 'offline']
+    ];
+    out([[cfg.user, 'acc'], ['@'], [cfg.host, 'acc']]);
+    out('─────────────', 'dim');
+    rows.forEach(r => out([[r[0].padEnd(11), 'acc'], [r[1]]]));
+  });
+  function screen_size() { return window.screen.width + '×' + window.screen.height + ' @' + (window.devicePixelRatio || 1) + 'x'; }
+  cmd('whoami', 'sistema', 'whoami', 'usuário atual', () => out(cfg.user));
+  cmd('hostname', 'sistema', 'hostname', 'nome da máquina', () => out(cfg.host));
+  cmd('uname', 'sistema', 'uname [-a]', 'informações do sistema', args => {
+    out(args.includes('-a') ? 'Browser launcher 1.0 ' + (navigator.platform || 'web') + ' ' + (navigator.language || '') : 'Browser');
+  });
+  cmd('date', 'sistema', 'date', 'data e hora atuais', () => {
+    out(new Date().toLocaleString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+  });
+  cmd('uptime', 'sistema', 'uptime', 'tempo desde que a página abriu', () => {
+    const s = Math.floor((Date.now() - T0) / 1000);
+    out('up ' + Math.floor(s / 3600) + 'h ' + Math.floor((s % 3600) / 60) + 'm ' + (s % 60) + 's');
+  });
+  cmd('echo', 'sistema', 'echo <texto>', 'repete o texto', args => out(args.join(' ')));
+  cmd('calc', 'sistema', 'calc <expressão>', 'calculadora (+ - * / % ^ e parênteses)', args => {
+    const e = args.join(' ').replace(/\^/g, '**').replace(/,/g, '.');
+    if (!e) return out('uso: calc 2*(3+4)', 'err');
+    if (!/^[\d\s+\-*/().%]+$/.test(e)) return out('calc: use apenas números e + - * / % ^ ( )', 'err');
+    try {
+      const r = calc(e);
+      if (typeof r !== 'number' || !isFinite(r)) throw 0;
+      out([[e + ' = ', 'dim'], [String(+r.toPrecision(12)), 'acc']]);
+    } catch (x) { out('calc: expressão inválida', 'err'); }
+  });
+  cmd('history', 'sistema', 'history', 'comandos anteriores', () => {
+    if (!hist.length) return out('histórico vazio', 'dim');
+    hist.forEach((h, i) => out([[String(i + 1).padStart(3) + '  ', 'dim'], [h]]));
+  });
+  cmd('clear', 'sistema', 'clear', 'limpa a tela', () => { screen.textContent = ''; });
+
+  /* personalização: usuário, prompt, fonte e cores */
+  const nameOk = v => /^[\p{L}\p{N}_.-]{1,24}$/u.test(v);
+  const promptOk = v => v.length >= 1 && v.length <= 12 && !/[\x00-\x1f]/.test(v);
+  const fontOk = v => v === 'system' || /^[A-Za-z0-9 ]{2,40}$/.test(v);
+  const FONTS = { jetbrains: 'JetBrains Mono', fira: 'Fira Code', source: 'Source Code Pro', plex: 'IBM Plex Mono', space: 'Space Mono',
+                  inconsolata: 'Inconsolata', roboto: 'Roboto Mono', ubuntu: 'Ubuntu Mono', dmmono: 'DM Mono', system: 'system' };
+  const SYS_STACK = 'ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace';
+  const CFG_DEF = { user: 'user', host: 'launcher', prompt: '~ ❯', font: 'JetBrains Mono', fs: 14 };
+  let cfg = Object.assign({}, CFG_DEF);
+  (function () {
+    const s = store.get('cfg', null);
+    if (!s || typeof s !== 'object') return;
+    if (typeof s.user === 'string' && nameOk(s.user)) cfg.user = s.user;
+    if (typeof s.host === 'string' && nameOk(s.host)) cfg.host = s.host;
+    if (typeof s.prompt === 'string' && promptOk(s.prompt)) cfg.prompt = s.prompt;
+    if (typeof s.font === 'string' && fontOk(s.font)) cfg.font = s.font;
+    if (typeof s.fs === 'number' && s.fs >= 11 && s.fs <= 22) cfg.fs = Math.round(s.fs);
+  })();
+  function saveCfg() { store.set('cfg', cfg); }
+  const whoEl = $('#who'), ps1El = $('#ps1');
+  function loadFont(family, onFail) {
+    const id = 'gf-' + family.replace(/\W/g, '_');
+    if (document.getElementById(id)) return;
+    const l = document.createElement('link');
+    l.id = id; l.rel = 'stylesheet';
+    l.href = 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(family).replace(/%20/g, '+') + '&display=swap';
+    if (onFail) l.onerror = () => { l.remove(); onFail(); };
+    document.head.appendChild(l);
+  }
+  function applyFont(onFail) {
+    const f = cfg.font;
+    if (f === 'JetBrains Mono') root.style.removeProperty('--mono');
+    else if (f === 'system') root.style.setProperty('--mono', SYS_STACK);
+    else { loadFont(f, onFail); root.style.setProperty('--mono', '"' + f + '", ' + SYS_STACK); }
+  }
+  function applyCfg() {
+    whoEl.textContent = cfg.user + '@' + cfg.host;
+    ps1El.textContent = cfg.prompt;
+    root.style.setProperty('--fs', cfg.fs + 'px');
+    applyFont();
+  }
+
+  const COLOR_KEYS = { bg: 'bg', fundo: 'bg', surface: 'surface', painel: 'surface', line: 'line', borda: 'line', fg: 'fg', texto: 'fg',
+                       dim: 'dim', suave: 'dim', accent: 'accent', destaque: 'accent', warn: 'warn', aviso: 'warn', err: 'err', erro: 'err', link: 'link' };
+  const COLOR_HELP = [['fundo', 'bg', 'fundo da tela'], ['painel', 'surface', 'chips de atalhos'], ['borda', 'line', 'linhas e bordas'],
+                      ['texto', 'fg', 'texto principal'], ['suave', 'dim', 'texto secundário'], ['destaque', 'accent', 'prompt e nomes de comandos'],
+                      ['aviso', 'warn', 'IPs, números e avisos'], ['erro', 'err', 'mensagens de erro'], ['link', 'link', 'endereços e links']];
+  function parseColor(v) {
+    const ok = /^[#\w\s(),.%\/-]{1,40}$/.test(v) && (!(window.CSS && CSS.supports) || CSS.supports('color', v));
+    if (ok) return v;
+    if (/^([0-9a-f]{3}|[0-9a-f]{6})$/i.test(v)) return '#' + v;
+    return null;
+  }
+  function curColor(key) { return getComputedStyle(root).getPropertyValue('--' + key).trim(); }
+
+  cmd('color', 'visual', 'color [parte] [cor|reset]', 'muda a cor de cada parte do terminal', args => {
+    const a = (args[0] || '').toLowerCase();
+    if (!a) {
+      COLOR_HELP.forEach(r => out([[r[0].padEnd(10), 'acc'], ['■ ', '', curColor(r[1])], [curColor(r[1]).padEnd(10), 'dim'], [r[2], 'dim'], [custom[r[1]] ? '  (sua)' : '', 'warn']]));
+      out('');
+      out('uso: color destaque #ff8800 · color texto white · color fundo 101010', 'dim');
+      return out('color reset volta todas as cores ao tema · color texto reset volta só uma', 'dim');
+    }
+    if (a === 'reset') { clearCustom(); applySkin(root.getAttribute('data-skin')); return out('cores próprias removidas', 'dim'); }
+    const key = COLOR_KEYS[a];
+    if (!key) return out('color: "' + a + '" não é uma parte. Digite color para ver a lista.', 'err');
+    const raw = args.slice(1).join(' ').trim();
+    if (!raw) return out([[a + ' = ', 'dim'], ['■ ', '', curColor(key)], [curColor(key)]]);
+    if (raw.toLowerCase() === 'reset') {
+      delete custom[key]; store.set('custom', custom); applySkin(root.getAttribute('data-skin'));
+      return out('cor de "' + a + '" restaurada ao tema', 'dim');
+    }
+    const v = parseColor(raw);
+    if (!v) return out('color: cor inválida. Use #rrggbb, rgb(…), hsl(…) ou um nome como orange.', 'err');
+    custom[key] = v; store.set('custom', custom); applyCustom();
+    out([[a + ' = ', 'dim'], ['■ ', '', v], [v]]);
+  });
+
+  cmd('font', 'visual', 'font [nome|google <fonte>|reset]', 'troca a fonte do terminal', args => {
+    const a = (args[0] || '').toLowerCase();
+    if (!a) {
+      const known = Object.keys(FONTS).some(k => FONTS[k] === cfg.font);
+      Object.keys(FONTS).forEach(k => out([[k.padEnd(12), 'acc'], [FONTS[k] === 'system' ? 'monoespaçada do sistema' : FONTS[k], 'dim'], [FONTS[k] === cfg.font ? '  ←' : '', 'warn']]));
+      if (!known) out([['atual       ', 'acc'], [cfg.font, 'dim'], ['  ←', 'warn']]);
+      out('');
+      return out('uso: font <nome> · font google "Nome da Fonte" · font reset', 'dim');
+    }
+    let fam;
+    if (a === 'reset') fam = 'JetBrains Mono';
+    else if (a === 'google') {
+      fam = args.slice(1).join(' ').trim();
+      if (!/^[A-Za-z0-9 ]{2,40}$/.test(fam)) return out('uso: font google "Nome da Fonte"', 'err');
+    } else if (FONTS[a]) fam = FONTS[a];
+    else return out('font: "' + a + '" não existe. Digite font para ver a lista.', 'err');
+    const prev = cfg.font; cfg.font = fam; saveCfg();
+    applyFont(() => { cfg.font = prev; saveCfg(); applyFont(); out('font: "' + fam + '" não foi encontrada no Google Fonts', 'err'); });
+    out([['fonte: ', 'dim'], [fam === 'system' ? 'sistema' : fam, 'acc']]);
+    if (fam !== 'system' && fam !== 'JetBrains Mono') out('as fontes vêm do Google Fonts e precisam de internet na primeira vez.', 'dim');
+  });
+
+  cmd('fontsize', 'visual', 'fontsize <11-22|reset>', 'tamanho da letra', args => {
+    const a = (args[0] || '').toLowerCase();
+    if (!a) return out('tamanho atual: ' + cfg.fs + 'px  (use: fontsize 11-22)', 'dim');
+    const n = a === 'reset' ? 14 : parseInt(a, 10);
+    if (!(n >= 11 && n <= 22)) return out('uso: fontsize 11-22', 'err');
+    cfg.fs = n; saveCfg(); applyCfg(); out('tamanho: ' + n + 'px', 'dim');
+  });
+
+  cmd('set', 'sistema', 'set <user|host|prompt> <valor>', 'muda usuário, máquina e prompt', args => {
+    const KEYS = { user: 'user', usuario: 'user', host: 'host', maquina: 'host', prompt: 'prompt' };
+    if (!args.length) {
+      out([['user    ', 'acc'], [cfg.user]]); out([['host    ', 'acc'], [cfg.host]]); out([['prompt  ', 'acc'], [cfg.prompt]]);
+      return out('uso: set user maria · set host notebook · set prompt "λ >" · set prompt reset', 'dim');
+    }
+    const k = KEYS[args[0].toLowerCase()];
+    if (!k) return out('uso: set <user|host|prompt> <valor>', 'err');
+    const v = args.slice(1).join(' ').trim();
+    if (!v) return out('uso: set ' + k + ' <valor>', 'err');
+    const val = v.toLowerCase() === 'reset' ? CFG_DEF[k] : v;
+    if (k === 'prompt' ? !promptOk(val) : !nameOk(val)) return out(k === 'prompt' ? 'prompt: de 1 a 12 caracteres' : k + ': use letras, números, . _ - (até 24 caracteres)', 'err');
+    cfg[k] = val; saveCfg(); applyCfg();
+    out([[k + ' = ', 'dim'], [val, 'acc']]);
+  });
+
+  cmd('config', 'sistema', 'config [reset]', 'mostra ou zera a aparência', args => {
+    if ((args[0] || '').toLowerCase() === 'reset') {
+      cfg = Object.assign({}, CFG_DEF); saveCfg(); clearCustom();
+      store.set('skin', null); store.set('theme', 'auto'); applyTheme('auto'); applySkin(null); applyCfg();
+      return out('aparência restaurada ao padrão (atalhos, contatos e papel de parede ficam como estão)', 'dim');
+    }
+    out([['usuário   ', 'acc'], [cfg.user]]);
+    out([['máquina   ', 'acc'], [cfg.host]]);
+    out([['prompt    ', 'acc'], [cfg.prompt]]);
+    out([['fonte     ', 'acc'], [cfg.font === 'system' ? 'sistema' : cfg.font]]);
+    out([['tamanho   ', 'acc'], [cfg.fs + 'px']]);
+    out([['tema      ', 'acc'], [currentTheme()]]);
+    out([['cores     ', 'acc'], [Object.keys(custom).length ? Object.keys(custom).length + ' personalizada(s)' : 'do tema']]);
+    out('config reset restaura a aparência padrão', 'dim');
+  });
+
+  /* visual: temas */
+  cmd('theme', 'visual', 'theme [nome]', 'troca o tema (zera as cores próprias)', args => {
+    const t = (args[0] || '').toLowerCase();
+    const cur = currentTheme();
+    if (!t) {
+      out('tema atual: ' + cur, 'dim');
+      out('');
+      [['auto', 'segue o sistema'], ['dark', 'escuro padrão'], ['light', 'claro padrão']].forEach(r =>
+        out([[r[0].padEnd(11), 'acc'], [r[1], 'dim'], [r[0] === cur ? '  ←' : '', 'warn']]));
+      Object.keys(SKINS).forEach(k => {
+        const s = SKINS[k];
+        out([[k.padEnd(11), 'acc'], ['■ ', '', s.accent], ['■ ', '', s.warn], ['■ ', '', s.link], ['■', '', s.err], [k === cur ? '  ←' : '', 'warn']]);
+      });
+      out('');
+      return out('uso: theme <nome>', 'dim');
+    }
+    if (SKINS[t]) { clearCustom(); applySkin(t); store.set('skin', t); return out([['tema: ', 'dim'], [t, 'acc']]); }
+    if (t === 'auto' || t === 'dark' || t === 'light') {
+      clearCustom(); applySkin(null); store.set('skin', null); store.set('theme', t); applyTheme(t);
+      return out([['tema: ', 'dim'], [t, 'acc']]);
+    }
+    out('theme: "' + t + '" não existe. Digite theme para ver a lista.', 'err');
+  });
+
+  /* visual: papel de parede */
+  const wallEl = $('#wall'), wallFile = $('#wallfile');
+  let wallUnlocked = store.get('wallUnlocked', false) === true, wallDim = store.get('wallDim', 78);
+  if (!(wallDim >= 0 && wallDim <= 95)) wallDim = 78;
+  function setWallDim(v) { wallDim = v; root.style.setProperty('--wall-dim', String(v / 100)); store.set('wallDim', v); }
+  function showWall(url) {
+    if (url) { wallEl.style.backgroundImage = 'url("' + url + '")'; wallEl.hidden = false; }
+    else { wallEl.style.backgroundImage = ''; wallEl.hidden = true; }
+  }
+  function dropWallImage() { showWall(null); try { localStorage.removeItem('tl_wallImg'); } catch (e) {} }
+  root.style.setProperty('--wall-dim', String(wallDim / 100));
+  (function () {
+    const u = store.get('wallImg', null);
+    if (wallUnlocked && typeof u === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(u)) showWall(u);
+    else wallEl.hidden = true;
+  })();
+  wallFile.addEventListener('change', () => {
+    const f = wallFile.files && wallFile.files[0]; wallFile.value = '';
+    if (!f) return;
+    if (!/^image\//.test(f.type)) return out('wallpaper: o arquivo não é uma imagem', 'err');
+    const fr = new FileReader();
+    fr.onerror = () => out('wallpaper: não foi possível ler o arquivo', 'err');
+    fr.onload = () => {
+      const img = new Image();
+      img.onerror = () => out('wallpaper: formato de imagem não suportado', 'err');
+      img.onload = () => {
+        const r = Math.min(1, 1440 / Math.max(img.width, img.height));
+        const cv = document.createElement('canvas');
+        cv.width = Math.max(1, Math.round(img.width * r)); cv.height = Math.max(1, Math.round(img.height * r));
+        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+        let url;
+        try { url = cv.toDataURL('image/jpeg', 0.72); } catch (e) { return out('wallpaper: falha ao processar a imagem', 'err'); }
+        showWall(url);
+        let saved = true;
+        try { localStorage.setItem('tl_wallImg', JSON.stringify(url)); } catch (e) { saved = false; }
+        out(saved ? 'papel de parede aplicado e salvo neste navegador' : 'papel de parede aplicado, mas não coube no armazenamento: some ao recarregar', 'dim');
+      };
+      img.src = fr.result;
+    };
+    fr.readAsDataURL(f);
+  });
+  cmd('wallpaper', 'visual', 'wallpaper [unlock|lock|pick|clear|dim n]', 'papel de parede (bloqueado por padrão)', args => {
+    const a = (args[0] || '').toLowerCase();
+    if (!a) {
+      out([['estado     ', 'acc'], [wallUnlocked ? 'desbloqueado' : 'bloqueado']]);
+      out([['imagem     ', 'acc'], [wallEl.hidden ? 'nenhuma' : 'definida']]);
+      out([['escurecer  ', 'acc'], [wallDim + '%']]);
+      if (!wallUnlocked) out('use "wallpaper unlock" para liberar e escolher uma imagem da galeria.', 'dim');
+      return;
+    }
+    if (a === 'unlock') {
+      wallUnlocked = true; store.set('wallUnlocked', true);
+      out('papel de parede desbloqueado. Escolha uma imagem na galeria…');
+      out('o navegador não lê o papel de parede do sistema: a imagem é escolhida por você e fica só neste navegador. Se a galeria não abrir, use "wallpaper pick".', 'dim');
+      wallFile.click();
+      return;
+    }
+    if (a === 'lock') { wallUnlocked = false; store.set('wallUnlocked', false); dropWallImage(); return out('papel de parede bloqueado e imagem removida', 'dim'); }
+    if (!wallUnlocked) return out('bloqueado. Use: wallpaper unlock', 'err');
+    if (a === 'pick') { out('abrindo a galeria…', 'dim'); wallFile.click(); return; }
+    if (a === 'clear') { dropWallImage(); return out('imagem removida', 'dim'); }
+    if (a === 'dim') {
+      const n = parseInt(args[1], 10);
+      if (!(n >= 0 && n <= 95)) return out('uso: wallpaper dim 0-95', 'err');
+      setWallDim(n); return out('escurecimento: ' + n + '%', 'dim');
+    }
+    out('uso: wallpaper [unlock|lock|pick|clear|dim n]', 'err');
+  });
+
+  /* comunicação: ligações e SMS */
+  let contacts = store.get('contacts', {});
+  if (!contacts || typeof contacts !== 'object' || Array.isArray(contacts)) contacts = {};
+  function normNumber(s) {
+    const t = String(s).trim();
+    if (!/^\+?[\d\s().-]{3,20}$/.test(t)) return null;
+    const d = t.replace(/\D/g, '');
+    if (d.length < 3 || d.length > 15) return null;
+    return (t.charAt(0) === '+' ? '+' : '') + d;
+  }
+  function target(arg) {
+    if (!arg) return null;
+    const k = arg.toLowerCase();
+    if (contacts[k]) return { label: k, num: contacts[k] };
+    const n = normNumber(arg);
+    return n ? { label: arg, num: n } : null;
+  }
+  function copyText(t, btn) {
+    const old = btn.textContent;
+    const ok = () => { btn.textContent = 'copiado'; setTimeout(() => { btn.textContent = old; }, 1200); };
+    const fail = () => { btn.textContent = 'selecione o texto'; setTimeout(() => { btn.textContent = old; }, 1800); };
+    try { navigator.clipboard.writeText(t).then(ok, fail); } catch (e) { fail(); }
+  }
+  function actionLine(verb, num, href, copyValue) {
+    const d = out([['→ ', 'acc'], [verb + ' ']]);
+    const a = document.createElement('a');
+    a.href = href; a.className = 'lnk'; a.textContent = num;
+    d.appendChild(a);
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'cp'; b.textContent = 'copiar';
+    b.addEventListener('click', () => copyText(copyValue, b));
+    d.appendChild(b);
+    try { const l = a.cloneNode(); l.style.display = 'none'; document.body.appendChild(l); l.click(); l.remove(); } catch (e) {}
+  }
+  cmd('call', 'com', 'call <número|contato>', 'abre o discador do aparelho', args => {
+    if (!args.length) return out('uso: call <número|contato>', 'err');
+    const t = target(args[0]) || target(args.join(' '));
+    if (!t) return out('call: número ou contato não encontrado', 'err');
+    actionLine('ligar para ' + (t.label !== t.num ? t.label + ' ' : ''), t.num, 'tel:' + t.num, t.num);
+    out('o aparelho decide se abre o discador. Se nada abrir, toque no número ou copie. Nenhuma ligação sai sem a sua confirmação.', 'dim');
+  });
+  async function ensureSms() {
+    try {
+      let st = await Native.status();
+      if (!st.sms) st = await Native.requestSms();
+      return !!st.sms;
+    } catch (e) { return false; }
+  }
+  let lastSms = null;
+  cmd('sms', 'com', 'sms <número|contato> <texto>', Native ? 'envia o SMS direto, sem abrir o app (--app abre o app)' : 'abre o app de mensagens com o texto pronto', async args => {
+    let viaApp = false;
+    if (args[0] === '--app') { viaApp = true; args = args.slice(1); }
+    if (args.length < 2) return out('uso: sms <número|contato> <texto>', 'err');
+    const t = target(args[0]);
+    if (!t) return out('sms: número ou contato não encontrado (número sem espaços, ou entre aspas)', 'err');
+    const body = args.slice(1).join(' ');
+    if (Native && !viaApp) {
+      if (!(await ensureSms())) return out('sms: sem permissão de SMS. Use perms sms, ou sms --app para abrir o app de mensagens.', 'err');
+      try {
+        const r = await Native.sendSms({ to: t.num, body: body });
+        return out([['sms entregue ao sistema para envio: ', 'dim'], [t.label, 'acc'], [r && r.parts > 1 ? '  (' + r.parts + ' partes)' : '', 'dim']]);
+      } catch (e) { return out('sms: ' + ((e && e.message) || 'falha ao enviar'), 'err'); }
+    }
+    const sep = /iPhone|iPad|iPod/.test(navigator.userAgent) ? '&' : '?';
+    actionLine('mensagem para ' + (t.label !== t.num ? t.label + ' ' : ''), t.num, 'sms:' + t.num + sep + 'body=' + encodeURIComponent(body), body);
+    out('“' + body + '”', 'dim');
+    out('o app de mensagens abre com o texto pronto e o envio é feito por você lá. Se nada abrir, use copiar para levar o texto.', 'dim');
+  });
+  cmd('inbox', 'com', 'inbox [n] [sent]', 'lê os últimos SMS (app Android)', async args => {
+    if (!Native) return out('inbox: disponível só no app Android (APK).', 'dim');
+    let n = 10, box = 'inbox';
+    args.forEach(a => { if (/^\d+$/.test(a)) n = Math.min(50, Math.max(1, +a)); else if (a.toLowerCase() === 'sent') box = 'sent'; });
+    if (!(await ensureSms())) return out('inbox: sem permissão de SMS. Use perms sms.', 'err');
+    try {
+      const r = await Native.listSms({ box: box, limit: n });
+      const ms = (r && r.messages) || [];
+      if (!ms.length) return out('nenhuma mensagem', 'dim');
+      ms.slice().reverse().forEach(m => out([
+        [new Date(m.date).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + '  ', 'dim'],
+        [String(m.address || '?') + ': ', 'acc'], [String(m.body || '')]]));
+    } catch (e) { out('inbox: ' + ((e && e.message) || 'falha ao ler'), 'err'); }
+  });
+  cmd('perms', 'com', 'perms [sms|notif|access|app]', 'permissões do app Android', async args => {
+    if (!Native) return out('perms: disponível só no app Android (APK). No navegador, use notify on.', 'dim');
+    const a = (args[0] || '').toLowerCase();
+    try {
+      if (a === 'sms') { const st = await Native.requestSms(); return out([['sms ', 'acc'], [st.sms ? 'concedido' : 'negado. Se o pedido não aparecer, libere em perms app > Permissões.']]); }
+      if (a === 'notif') { await Native.requestNotifications(); return out('pedido enviado. Confirme na janela do sistema.', 'dim'); }
+      if (a === 'access') { await Native.openNotificationAccess(); return out('abrindo o acesso às notificações…', 'dim'); }
+      if (a === 'app') { await Native.openAppSettings(); return out('abrindo os ajustes do app…', 'dim'); }
+      const st = await Native.status();
+      out([['sms        ', 'acc'], [st.sms ? 'concedido (enviar, ler e receber)' : 'não concedido: perms sms']]);
+      out([['avisos     ', 'acc'], [st.notifications ? 'permitidos' : 'bloqueados: perms notif']]);
+      out([['acesso     ', 'acc'], [st.listener ? 'concedido (espelha as notificações)' : 'não concedido: perms access']]);
+      out('perms app abre os ajustes do app. Em APK instalado fora da loja, use lá "Permitir configurações restritas" antes de liberar o acesso.', 'dim');
+    } catch (e) { out('perms: ' + ((e && e.message) || 'falha'), 'err'); }
+  });
+  cmd('contacts', 'com', 'contacts [add|rm]', 'lista, adiciona ou remove contatos', args => {
+    const a = (args[0] || '').toLowerCase();
+    if (!a) {
+      const ks = Object.keys(contacts);
+      if (!ks.length) return out('sem contatos. Use: contacts add nome número', 'dim');
+      const w = Math.max.apply(null, ks.map(k => k.length)) + 2;
+      return ks.forEach(k => out([[k.padEnd(w), 'acc'], [contacts[k]]]));
+    }
+    if (a === 'add') {
+      const n = (args[1] || '').toLowerCase(), num = normNumber(args.slice(2).join(' '));
+      if (!/^[a-z0-9_-]{1,20}$/.test(n) || !num) return out('uso: contacts add <nome> <número>', 'err');
+      contacts[n] = num; store.set('contacts', contacts);
+      return out([['contato salvo: ', 'dim'], [n, 'acc']]);
+    }
+    if (a === 'rm') {
+      const n = (args[1] || '').toLowerCase();
+      if (!contacts[n]) return out('contacts rm: contato não encontrado', 'err');
+      delete contacts[n]; store.set('contacts', contacts);
+      return out([['contato removido: ', 'dim'], [n, 'acc']]);
+    }
+    out('uso: contacts [add nome número | rm nome]', 'err');
+  });
+
+  /* comunicação: notificações e lembretes */
+  let notifOn = store.get('notifOn', false) === true;
+  let notifLog = store.get('notifLog', []);
+  if (!Array.isArray(notifLog)) notifLog = [];
+  const hasNotif = () => typeof Notification !== 'undefined';
+  const notifPerm = () => (hasNotif() ? Notification.permission : 'indisponível');
+  function pushNotif(title, body) {
+    const t = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    out([['[' + t + '] ', 'dim'], ['notif ', 'warn'], [title + ': ', 'acc'], [body]]);
+    notifLog.push({ t: Date.now(), title: title, body: body });
+    if (notifLog.length > 30) notifLog.shift();
+    store.set('notifLog', notifLog);
+    if (notifOn) {
+      if (Native) { try { Native.postNotification({ title: title, body: body }).catch(function () {}); } catch (e) {} }
+      else if (hasNotif() && Notification.permission === 'granted') { try { new Notification(title, { body: body }); } catch (e) {} }
+    }
+  }
+  let lastNotifId = store.get('lastNotifId', 0);
+  if (typeof lastNotifId !== 'number') lastNotifId = 0;
+  const fmtT = ms => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  function showRemote(n) {
+    if (!n || typeof n.id !== 'number' || n.id <= lastNotifId) return;
+    lastNotifId = n.id; store.set('lastNotifId', lastNotifId);
+    const txt = String(n.text || '');
+    if (lastSms && Date.now() - lastSms.t < 8000 && txt && lastSms.body.indexOf(txt) === 0) return; // o SMS já apareceu como "sms"
+    const app = String(n.app || n.pkg || '?');
+    out([['[' + fmtT(n.time || Date.now()) + '] ', 'dim'], ['notif ', 'warn'], [app + ': ', 'acc'], [(n.title ? n.title + (txt ? ' — ' : '') : '') + txt]]);
+    notifLog.push({ t: n.time || Date.now(), title: app + ' · ' + (n.title || ''), body: txt });
+    if (notifLog.length > 30) notifLog.shift();
+    store.set('notifLog', notifLog);
+  }
+  let nativeHooked = false;
+  async function hookNative() {
+    if (!Native || nativeHooked) return;
+    nativeHooked = true;
+    try {
+      await Native.addListener('notification', n => { if (notifOn) showRemote(n); });
+      await Native.addListener('sms', m => {
+        lastSms = { body: String(m.body || ''), t: Date.now() };
+        out([['[' + fmtT(m.time || Date.now()) + '] ', 'dim'], ['sms ', 'warn'], [String(m.from || '?') + ': ', 'acc'], [lastSms.body]]);
+      });
+    } catch (e) { nativeHooked = false; }
+  }
+  async function drainNative(announce) {
+    if (!Native) return;
+    try {
+      const r = await Native.getNotifications({ after: lastNotifId });
+      const items = (r && r.items) || [];
+      if (items.length && announce) out(items.length + ' notificação(ões) recebida(s) com o app fechado:', 'dim');
+      items.forEach(showRemote);
+    } catch (e) {}
+  }
+  cmd('notify', 'com', 'notify [on|off|log|test|clear]', 'espelha as notificações do celular no terminal', async args => {
+    const a = (args[0] || '').toLowerCase();
+    if (!a) {
+      out([['feed        ', 'acc'], [notifOn ? 'ligado' : 'desligado']]);
+      if (Native) {
+        try {
+          const st = await Native.status();
+          out([['acesso      ', 'acc'], [st.listener ? 'concedido (lê as notificações de todos os apps)' : 'não concedido: use perms access']]);
+          out([['avisos      ', 'acc'], [st.notifications ? 'permitidos' : 'bloqueados: use perms notif']]);
+        } catch (e) {}
+      } else {
+        out([['permissão   ', 'acc'], [notifPerm()]]);
+        out('o navegador só mostra notificações criadas por esta página. Para espelhar as do celular, use o app Android.', 'dim');
+      }
+      return out('on liga · off desliga · log histórico · test [texto] · clear apaga o histórico', 'dim');
+    }
+    if (a === 'on') {
+      notifOn = true; store.set('notifOn', true);
+      out('feed de notificações ligado', 'dim');
+      if (Native) {
+        try {
+          const st = await Native.status();
+          if (!st.notifications) await Native.requestNotifications();
+          if (!st.listener) {
+            out('falta liberar o acesso às notificações. Abrindo os ajustes: ative "Terminal Launcher" na lista.', 'warn');
+            out('se a opção estiver bloqueada, use perms app e escolha "Permitir configurações restritas" no menu ⋮.', 'dim');
+            await Native.openNotificationAccess();
+          }
+        } catch (e) { out('não foi possível consultar as permissões do app', 'err'); }
+        hookNative(); drainNative(true);
+        return;
+      }
+      if (hasNotif() && Notification.permission === 'default') {
+        try {
+          const p = Notification.requestPermission();
+          if (p && p.then) p.then(r => out('permissão do navegador: ' + r, 'dim'));
+        } catch (e) { out('não foi possível pedir permissão aqui; o feed no terminal continua ativo', 'dim'); }
+      } else out('permissão do navegador: ' + notifPerm(), 'dim');
+      return;
+    }
+    if (a === 'off') { notifOn = false; store.set('notifOn', false); return out('feed de notificações desligado', 'dim'); }
+    if (a === 'log') {
+      if (!notifLog.length) return out('nenhuma notificação registrada', 'dim');
+      return notifLog.slice(-10).forEach(n => out([[new Date(n.t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + '  ', 'dim'], [n.title + ': ', 'acc'], [n.body]]));
+    }
+    if (a === 'clear') {
+      notifLog = []; store.set('notifLog', notifLog);
+      if (Native) { try { await Native.clearNotifications(); } catch (e) {} }
+      return out('histórico de notificações apagado', 'dim');
+    }
+    if (a === 'test') return pushNotif('launcher', args.slice(1).join(' ') || 'notificação de teste');
+    out('uso: notify [on|off|log|test|clear]', 'err');
+  });
+  cmd('remind', 'com', 'remind <10s|5m|1h> <texto>', 'agenda um lembrete no terminal', args => {
+    const m = (args[0] || '').match(/^(\d+)(s|m|h)$/i), text = args.slice(1).join(' ');
+    if (!m || !text) return out('uso: remind 10m tomar água', 'err');
+    const ms = parseInt(m[1], 10) * ({ s: 1000, m: 60000, h: 3600000 })[m[2].toLowerCase()];
+    if (ms < 1000 || ms > 86400000) return out('remind: use entre 1s e 24h', 'err');
+    setTimeout(() => pushNotif('lembrete', text), ms);
+    out([['lembrete em ', 'dim'], [args[0], 'acc'], [' · vale enquanto esta página estiver aberta.', 'dim']]);
+  });
+
+  /* ---------- execução ---------- */
+  let hist = store.get('hist', []);
+  if (!Array.isArray(hist)) hist = [];
+  let hi = hist.length, draft = '';
+
+  function tokenize(s) { const r = []; s.replace(/"([^"]*)"|'([^']*)'|(\S+)/g, (m, a, b, c) => { r.push(a != null ? a : b != null ? b : c); }); return r; }
+
+  async function run(raw) {
+    const text = raw.trim();
+    echo(raw);
+    if (!text) return;
+    if (hist[hist.length - 1] !== text) { hist.push(text); if (hist.length > 50) hist.shift(); store.set('hist', hist); }
+    hi = hist.length; draft = '';
+    const parts = tokenize(text); if (!parts.length) return;
+    let name = parts[0].toLowerCase(); const args = parts.slice(1);
+    name = ALIAS[name] || name;
+    if (name === 'maps' && args.length && !C.maps) {
+      return openUrl('Maps: ' + args.join(' '), SEARCH.maps[1] + encodeURIComponent(args.join(' ')));
+    }
+    if (C[name]) return C[name].run(args, text);
+    if (apps[name]) {
+      if (args.length && name === 'maps') return openUrl('Maps: ' + args.join(' '), SEARCH.maps[1] + encodeURIComponent(args.join(' ')));
+      return openUrl(name, apps[name]);
+    }
+    out(name + ': comando não encontrado. Digite help.', 'err');
+    const sug = Object.keys(C).concat(Object.keys(apps)).filter(k => k[0] === name[0] && name.length > 1 && k.startsWith(name.slice(0, 2)));
+    if (sug.length) out('talvez: ' + sug.slice(0, 4).join(', '), 'dim');
+  }
+
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const v = input.value; input.value = '';
+    run(v);
+  });
+  $('#stop').addEventListener('click', interrupt);
+
+  function complete() {
+    const v = input.value, sp = v.indexOf(' ');
+    let pool, word, prefix = '';
+    if (sp === -1) { pool = Object.keys(C).concat(Object.keys(apps)); word = v; }
+    else {
+      const head = v.slice(0, sp).toLowerCase();
+      if (head !== 'open' && head !== 'rm') return;
+      pool = Object.keys(apps); word = v.slice(sp + 1); prefix = v.slice(0, sp + 1);
+    }
+    pool = pool.filter((x, i) => pool.indexOf(x) === i);
+    const w = word.toLowerCase(), m = pool.filter(x => x.startsWith(w));
+    if (!m.length) return;
+    if (m.length === 1) { input.value = prefix + m[0] + (sp === -1 && C[m[0]] === undefined ? '' : ' '); return; }
+    let c = m[0];
+    m.forEach(x => { while (!x.startsWith(c)) c = c.slice(0, -1); });
+    if (c.length > w.length) input.value = prefix + c;
+    else out(m.join('   '), 'dim');
+  }
+
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Tab') { e.preventDefault(); complete(); }
+    else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!hist.length) return;
+      if (hi === hist.length) draft = input.value;
+      hi = Math.max(0, hi - 1); input.value = hist[hi];
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (hi >= hist.length) return;
+      hi++; input.value = hi === hist.length ? draft : hist[hi];
+    } else if (e.ctrlKey && e.key.toLowerCase() === 'l') { e.preventDefault(); screen.textContent = ''; }
+    else if (e.ctrlKey && e.key.toLowerCase() === 'c' && input.selectionStart === input.selectionEnd) {
+      e.preventDefault(); echo(input.value + '^C'); input.value = '';
+    }
+  });
+  document.addEventListener('keydown', e => {
+    if (busy && e.ctrlKey && e.key.toLowerCase() === 'c') { e.preventDefault(); interrupt(); }
+  });
+  if (canHover) screen.addEventListener('click', e => {
+    if (e.target.closest('a')) return;
+    if (!String(window.getSelection())) input.focus();
+  });
+
+  /* ---------- barra superior ---------- */
+  function tick() { clockEl.textContent = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); }
+  function renderNet() { netEl.textContent = navigator.onLine ? 'online' : 'offline'; netEl.className = navigator.onLine ? '' : 'bad'; }
+  tick(); setInterval(tick, 15000); renderNet();
+  addEventListener('online', renderNet); addEventListener('offline', renderNet);
+
+  /* ---------- início ---------- */
+  renderChips();
+  applyCfg();
+  const last = store.get('last', null); store.set('last', Date.now());
+  out([['terminal launcher', 'acc'], [' 1.0', 'dim']]);
+  out(last ? 'último acesso: ' + new Date(last).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : 'primeiro acesso neste navegador', 'dim');
+  out('');
+  out([['digite '], ['help', 'acc'], [' para listar os comandos, ou o nome de um atalho para abri-lo.']]);
+  out([['rede: ', 'dim'], ['ifconfig', 'acc'], ['  '], ['ping 1.1.1.1', 'acc'], ['  '], ['traceroute exemplo.com', 'acc'], ['  '], ['nslookup exemplo.com', 'acc']]);
+  out([['novo: ', 'dim'], ['theme', 'acc'], ['  '], ['wallpaper unlock', 'acc'], ['  '], ['call', 'acc'], ['  '], ['sms', 'acc'], ['  '], ['notify on', 'acc']]);
+  out([['personalize: ', 'dim'], ['color', 'acc'], ['  '], ['font', 'acc'], ['  '], ['fontsize', 'acc'], ['  '], ['set user', 'acc'], ['  '], ['config', 'acc']]);
+  out('');
+  if (Native) {
+    out([['app android: ', 'dim'], ['perms', 'acc'], ['  '], ['inbox', 'acc'], ['  '], ['sms nome texto', 'acc'], ['  '], ['notify on', 'acc']]);
+    out('');
+    hookNative();
+    if (notifOn) drainNative(true);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && notifOn) drainNative(true); });
+  }
+  if (canHover) input.focus();
+})();
+</script>
+
+<script>
+if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0 && !window.Capacitor) {
+  addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+}
+</script>
+</body>
+</html>
