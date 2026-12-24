@@ -436,7 +436,7 @@ img { max-width: 100%; }
                   tracert: 'traceroute', tracepath: 'traceroute', man: 'help', '?': 'help', google: 'g', youtube: 'yt', wiki: 'w',
                   ligar: 'call', msg: 'sms', contatos: 'contacts', themes: 'theme', tema: 'theme', papel: 'wallpaper', notif: 'notify', lembrete: 'remind',
                   cor: 'color', cores: 'color', fonte: 'font', tamanho: 'fontsize', msgs: 'inbox', perm: 'perms',
-                  permissoes: 'perms', configurar: 'setup', inicio: 'setup', cntcts: 'contacts', bateria: 'battery', lanterna: 'flash', clima: 'weather', notas: 'notes', brilho: 'brightness', compartilhar: 'share' };
+                  permissoes: 'perms', configurar: 'setup', inicio: 'setup', cntcts: 'contacts', bateria: 'battery', lanterna: 'flash', clima: 'weather', notas: 'notes', brilho: 'brightness', compartilhar: 'share', cotacao: 'moeda', conversor: 'moeda', genpass: 'senha', macros: 'startup', inicio_auto: 'startup' };
 
   cmd('help', 'sistema', 'help [comando]', 'mostra esta lista ou detalha um comando', args => {
     const q = (args[0] || '').toLowerCase();
@@ -1339,7 +1339,7 @@ img { max-width: 100%; }
     out('· apagar tudo: privacy clear · revogar acessos: ajustes do Android (setup app).', 'dim');
   });
   cmd('about', 'sistema', 'about', 'sobre o Terminal Launcher', async () => {
-    out([['terminal launcher', 'acc'], [' 1.5', 'dim']]);
+    out([['terminal launcher', 'acc'], [' 1.6', 'dim']]);
     out('tela inicial Android com aparência de terminal: comandos, apps instalados,');
     out('sugestões ao digitar, SMS, notificações e temas. Só APK, sem modo navegador.');
     out('digite help para os comandos · tutorial para um passeio · changelog para as versões', 'dim');
@@ -1348,7 +1348,8 @@ img { max-width: 100%; }
     }
   });
   cmd('changelog', 'sistema', 'changelog', 'o que mudou em cada versão', () => {
-    [['1.5', 'privacidade tinindo: divulgação antes de acesso sensível, comando privacy e edição Google Play sem SMS'],
+    [['1.6', 'moeda/cotação, senha, base64, hash, json, backup export/import e macros ao abrir (startup)'],
+     ['1.5', 'privacidade tinindo: divulgação antes de acesso sensível, comando privacy e edição Google Play sem SMS'],
      ['1.4.2', 'ao escolher um comando, as opções dele aparecem nas sugestões'],
      ['1.4.1', '10 temas com fundo preto de verdade (#000000): theme preto lista'],
      ['1.4', 'comandos extras (bateria, lanterna, rede real, clima, notas…) e 10 temas novos'],
@@ -1366,7 +1367,8 @@ img { max-width: 100%; }
      '5. weather, myip, tcping, portscan, lanscan, curl são rede de verdade',
      '6. theme lista os temas · color muda cada cor · font troca a fonte',
      '7. note anota · notes lista · timer 5m avisa · remind agenda lembrete',
-     '8. help <comando> detalha qualquer comando. Tab completa, ↑ volta no histórico.']
+     '8. moeda, senha, base64, hash, json são utilidades locais · backup export guarda suas configurações',
+     '9. startup add weather cria uma macro que roda ao abrir · help <comando> detalha qualquer comando.']
       .forEach(l => out(l));
   });
   cmd('alias', 'sistema', 'alias [nome comando...|rm nome]', 'cria apelidos seus para comandos', args => {
@@ -1913,6 +1915,126 @@ img { max-width: 100%; }
       });
     } catch (e) { out('weather: ' + ((e && e.message) || 'falha'), 'err'); }
   });
+
+  /* utilidades locais + cotação + backup + macros de abertura (v1.6) */
+  cmd('moeda', 'util', 'moeda [valor] [de] [para]', 'cotação e conversor de moeda (serviço aberto, sem permissão)', async args => {
+    const NAMES = { real: 'BRL', reais: 'BRL', dolar: 'USD', 'dólar': 'USD', euro: 'EUR', libra: 'GBP', peso: 'ARS', iene: 'JPY', bitcoin: 'BTC' };
+    const code = s => NAMES[String(s || '').toLowerCase()] || String(s || '').toUpperCase();
+    let amount = 1, from = 'USD', to = 'BRL';
+    const nums = args.filter(a => /^[\d.,]+$/.test(a));
+    const words = args.filter(a => !/^[\d.,]+$/.test(a) && !/^(para|em|to)$/i.test(a));
+    if (nums.length) amount = parseFloat(nums[0].replace(/\./g, '').replace(',', '.')) || 1;
+    if (words[0]) from = code(words[0]);
+    if (words[1]) to = code(words[1]);
+    try {
+      const r = JSON.parse((await httpText('https://api.frankfurter.dev/v1/latest?amount=' + amount +
+        '&from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to))).body);
+      const v = r.rates && r.rates[to];
+      if (v == null) return out('moeda: não consegui converter ' + from + ' → ' + to, 'err');
+      out([[amount.toLocaleString('pt-BR') + ' ' + from + ' = ', 'dim'],
+           [v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + to, 'acc']]);
+      out('cotação de ' + (r.date || 'hoje') + ' · ex.: moeda 100 dolar real · moeda 50 euro', 'dim');
+    } catch (e) { out('moeda: ' + ((e && e.message) || 'falha de rede'), 'err'); }
+  });
+  cmd('senha', 'util', 'senha [tamanho]', 'gera uma senha forte no aparelho', args => {
+    const n = Math.min(64, Math.max(8, parseInt(args[0], 10) || 16));
+    const sets = ['abcdefghijkmnpqrstuvwxyz', 'ABCDEFGHJKLMNPQRSTUVWXYZ', '23456789', '!@#$%&*?'];
+    const all = sets.join('');
+    const rnd = m => { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % m; };
+    let s = sets.map(set => set[rnd(set.length)]).join('');
+    while (s.length < n) s += all[rnd(all.length)];
+    s = s.split('').sort(() => rnd(3) - 1).join('');
+    out([[s, 'acc']]);
+    out('gerada neste aparelho, não foi enviada a lugar nenhum · senha 24 gera maior', 'dim');
+  });
+  cmd('base64', 'util', 'base64 <texto> | base64 -d <texto>', 'codifica ou decodifica Base64', args => {
+    const dec = args[0] === '-d';
+    const text = (dec ? args.slice(1) : args).join(' ');
+    if (!text) return out('uso: base64 <texto>  ·  base64 -d <texto codificado>', 'err');
+    try {
+      out(dec ? decodeURIComponent(escape(atob(text.replace(/\s+/g, ''))))
+              : btoa(unescape(encodeURIComponent(text))));
+    } catch (e) { out('base64: texto inválido para ' + (dec ? 'decodificar' : 'codificar'), 'err'); }
+  });
+  cmd('hash', 'util', 'hash <texto>', 'SHA-256 do texto, calculado no aparelho', async args => {
+    const text = args.join(' ');
+    if (!text) return out('uso: hash <texto>', 'err');
+    try {
+      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+      out(Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join(''));
+    } catch (e) { out('hash: não disponível neste aparelho', 'err'); }
+  });
+  cmd('json', 'util', 'json <texto>', 'valida e formata JSON', args => {
+    const text = args.join(' ');
+    if (!text) return out('uso: json {"nome":"w","idade":30}', 'err');
+    try { JSON.stringify(JSON.parse(text), null, 2).split('\n').forEach(l => out(l)); }
+    catch (e) { out('json inválido: ' + e.message, 'err'); }
+  });
+  cmd('backup', 'sistema', 'backup export|import', 'exporta/importa suas configurações em JSON', async args => {
+    const sub = (args[0] || '').toLowerCase();
+    if (sub === 'export' || sub === 'exportar') {
+      const data = { app: 'terminal-launcher', version: '1.6', exportedAt: new Date().toISOString(), data: {} };
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.indexOf('tl_') === 0 && k !== 'tl_wallImg' && k !== 'tl_hist')
+          data.data[k.slice(3)] = localStorage.getItem(k);
+      }
+      const text = JSON.stringify(data, null, 2);
+      try { await Native.shareText({ text: text }); out('backup pronto para compartilhar/salvar como arquivo .json ✓', 'dim'); }
+      catch (e) {
+        try { await navigator.clipboard.writeText(text); out('backup copiado — cole e salve como arquivo .json ✓', 'dim'); }
+        catch (e2) { out(text); }
+      }
+      out('não inclui a imagem do papel de parede nem o histórico de comandos', 'dim');
+      return;
+    }
+    if (sub === 'import' || sub === 'importar') {
+      const inp = document.createElement('input');
+      inp.type = 'file'; inp.accept = 'application/json,.json';
+      inp.onchange = () => {
+        const f = inp.files && inp.files[0]; if (!f) return;
+        f.text().then(txt => {
+          try {
+            const data = JSON.parse(txt);
+            if (!data || data.app !== 'terminal-launcher' || !data.data) throw new Error('arquivo não é um backup do Terminal Launcher');
+            Object.keys(data.data).forEach(k => localStorage.setItem('tl_' + k, String(data.data[k])));
+            out('backup importado ✓ reiniciando…', 'acc');
+            setTimeout(() => location.reload(), 800);
+          } catch (e) { out('backup import: ' + e.message, 'err'); }
+        });
+      };
+      inp.click();
+      return out('escolha o arquivo .json do backup…', 'dim');
+    }
+    out('uso: backup export (compartilha suas configurações em JSON)', 'dim');
+    out('     backup import (lê um arquivo .json e restaura)', 'dim');
+  });
+  cmd('startup', 'sistema', 'startup [add <comando>|rm <n>|run]', 'macros que rodam ao abrir o terminal', async args => {
+    let list = store.get('startup', []);
+    if (!Array.isArray(list)) list = [];
+    const sub = (args[0] || '').toLowerCase();
+    if (sub === 'add') {
+      const c = args.slice(1).join(' ').trim();
+      if (!c) return out('uso: startup add <comando>  (ex.: startup add weather)', 'err');
+      if (/^startup\b/i.test(c)) return out('startup: uma macro não pode chamar o próprio startup', 'err');
+      list.push(c); store.set('startup', list);
+      return out([['macro salva: ', 'dim'], [c, 'acc'], ['  (roda ao abrir)', 'dim']]);
+    }
+    if (sub === 'rm') {
+      const i = parseInt(args[1], 10) - 1;
+      if (!(i >= 0 && i < list.length)) return out('uso: startup rm <número da lista>', 'err');
+      const gone = list.splice(i, 1)[0]; store.set('startup', list);
+      return out('macro removida: ' + gone, 'dim');
+    }
+    if (sub === 'run') {
+      if (!list.length) return out('sem macros. Ex.: startup add weather', 'dim');
+      for (const c of list) await run(c);
+      return;
+    }
+    if (!list.length) return out('sem macros ao abrir. Ex.: startup add weather · startup add battery', 'dim');
+    list.forEach((c, i) => out([[(i + 1) + '. ', 'acc'], [c]]));
+    out('startup add <comando> · startup rm <n> · startup run testa agora', 'dim');
+  });
   cmd('search', 'launcher', 'search <busca>', 'busca no Google', args => {
     if (!args.length) return out('uso: search <busca>', 'err');
     openUrl('Google: ' + args.join(' '), 'https://www.google.com/search?q=' + encodeURIComponent(args.join(' ')));
@@ -2019,6 +2141,11 @@ img { max-width: 100%; }
         return argsSoFar.length ? [] : ['10s', '1m', '5m', '10m', '30m', '1h'].map(x => opt(x, true));
       case 'donate': return [opt('set', true)];
       case 'privacy': return [opt('clear', true)];
+      case 'backup': return [opt('export'), opt('import')];
+      case 'startup': return [opt('add', true), opt('rm', true), opt('run')];
+      case 'moeda': return ['dolar', 'euro', 'libra', '100 dolar real', '50 euro real'].map(x => opt(x));
+      case 'senha': return ['12', '16', '20', '24', '32'].map(x => opt(x));
+      case 'base64': return [opt('-d', true)];
       case 'weather':
         return ['São Paulo', 'Rio de Janeiro', 'Belo Horizonte', 'Salvador', 'Fortaleza',
                 'Curitiba', 'Manaus', 'Recife', 'Porto Alegre', 'Brasília'].map(x => opt(x));
@@ -2161,7 +2288,7 @@ img { max-width: 100%; }
   renderChips();
   applyCfg();
   const last = store.get('last', null); store.set('last', Date.now());
-  out([['terminal launcher', 'acc'], [' 1.4', 'dim']]);
+  out([['terminal launcher', 'acc'], [' 1.6', 'dim']]);
   out(last ? 'último acesso: ' + new Date(last).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : 'primeiro acesso neste aparelho', 'dim');
   out('');
   out([['digite '], ['help', 'acc'], [' para listar os comandos, ou o nome de um atalho para abri-lo.']]);
@@ -2204,6 +2331,9 @@ img { max-width: 100%; }
     setTimeout(retryNative, 400);
     addEventListener('load', retryNative);
   }
+  const startupMacros = store.get('startup', []);
+  if (Array.isArray(startupMacros) && startupMacros.length)
+    setTimeout(async () => { for (const c of startupMacros) { if (!/^startup\b/i.test(c)) await run(c); } }, 600);
   if (canHover) input.focus();
 })();
 </script>
