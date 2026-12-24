@@ -5,7 +5,7 @@
       verificação de identidade concluída.
 - [ ] Se a conta pessoal foi criada depois de 13/11/2023: teste fechado com
       **pelo menos 12 testadores por 14 dias seguidos** antes da produção.
-- [ ] `appId` definitivo definido (não muda depois de publicar).
+- [x] `appId` definitivo definido: `com.wpcapucho.terminallauncher` (não muda depois de publicar).
 - [x] Nome do desenvolvedor e e-mail de contato definidos (WESLEY CAPUCHO, meuidwp@duck.com).
 
 ## 2. Política de privacidade

@@ -32,7 +32,7 @@ Na edição Play também: `allowBackup=false` e tráfego só `https`
 ## Antes de publicar, você precisa decidir/preencher
 
 1. **Nome de pacote definitivo** (`appId` em `capacitor.config.json`): hoje é
-   `dev.termlauncher.app`. Depois de publicado **não dá para trocar**. Se o app
+   `com.wpcapucho.terminallauncher`. Depois de publicado **não dá para trocar**. Se o app
    é seu, considere algo como `io.github.SEUUSUARIO.terminallauncher`.
 2. **Seu nome (ou nome do desenvolvedor) e e-mail de contato** na política de
    privacidade e na ficha (campos já preenchidos: WESLEY CAPUCHO, meuidwp@duck.com).
