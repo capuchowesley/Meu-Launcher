@@ -3,8 +3,8 @@
 - **Nome do app:** Terminal Launcher
 - **Categoria:** Ferramentas (ou Personalização)
 - **Tags:** launcher, terminal, personalização, produtividade
-- **E-mail de contato:** [PREENCHER]
-- **Política de privacidade:** [PREENCHER: URL]
+- **E-mail de contato:** meuidwp@duck.com
+- **Política de privacidade:** https://capuchowesley.github.io/Meu-Launcher/
 - **Público-alvo:** 13+ (não direcionado a crianças); sem anúncios; sem compras
 
 ## Descrição curta (até 80 caracteres)

@@ -6,11 +6,11 @@
 - [ ] Se a conta pessoal foi criada depois de 13/11/2023: teste fechado com
       **pelo menos 12 testadores por 14 dias seguidos** antes da produção.
 - [ ] `appId` definitivo definido (não muda depois de publicar).
-- [ ] Nome do desenvolvedor e e-mail de contato definidos.
+- [x] Nome do desenvolvedor e e-mail de contato definidos (WESLEY CAPUCHO, meuidwp@duck.com).
 
 ## 2. Política de privacidade
-- [ ] Preencher `[PREENCHER]` em `privacy-policy.html`.
-- [ ] Publicar em URL pública estável (ex.: GitHub Pages do repositório).
+- [x] Preencher os campos em `privacy-policy.html`.
+- [x] Publicar em URL pública estável: https://capuchowesley.github.io/Meu-Launcher/
 - [ ] Linkar no Play Console e conferir que abre sem login.
 
 ## 3. Build de release (edição Play)

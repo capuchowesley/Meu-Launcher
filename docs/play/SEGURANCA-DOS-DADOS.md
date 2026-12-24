@@ -18,7 +18,7 @@ para fora do aparelho; processamento só no aparelho não é coleta.
 - **Usuários podem solicitar exclusão de dados?** Não há conta nem dados no
   servidor; no aparelho, `privacy clear` apaga tudo. Se o formulário pedir
   método de exclusão, indicar exclusão no próprio app.
-- **URL da política de privacidade:** [PREENCHER: URL pública]
+- **URL da política de privacidade:** https://capuchowesley.github.io/Meu-Launcher/
 - **Conta de usuário:** o app não permite criar conta → seção de exclusão de
   conta não se aplica.
 

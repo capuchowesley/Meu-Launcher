@@ -35,7 +35,7 @@ Na edição Play também: `allowBackup=false` e tráfego só `https`
    `dev.termlauncher.app`. Depois de publicado **não dá para trocar**. Se o app
    é seu, considere algo como `io.github.SEUUSUARIO.terminallauncher`.
 2. **Seu nome (ou nome do desenvolvedor) e e-mail de contato** na política de
-   privacidade e na ficha (campos marcados com `[PREENCHER]`).
+   privacidade e na ficha (campos já preenchidos: WESLEY CAPUCHO, meuidwp@duck.com).
 3. **URL pública da política de privacidade** (sugestão: GitHub Pages do
    repositório, arquivo `privacy-policy.html` deste pacote).
 4. **Chave de assinatura (upload key)** — gere a sua e guarde backup; passo a

@@ -1,8 +1,8 @@
 # Política de Privacidade — Terminal Launcher
 
-**Última atualização:** [PREENCHER: data]
-**Desenvolvedor:** [PREENCHER: seu nome ou nome do desenvolvedor]
-**Contato:** [PREENCHER: e-mail de contato]
+**Última atualização:** 23 de dezembro de 2026
+**Desenvolvedor:** WESLEY CAPUCHO
+**Contato:** meuidwp@duck.com
 
 O Terminal Launcher é um iniciador (launcher) Android com aparência de
 terminal. Esta política explica, de forma direta, quais dados o aplicativo
@@ -76,4 +76,4 @@ avisadas dentro do aplicativo antes de entrarem em vigor.
 
 ## Contato
 
-Dúvidas sobre privacidade: [PREENCHER: e-mail de contato]
+Dúvidas sobre privacidade: meuidwp@duck.com
