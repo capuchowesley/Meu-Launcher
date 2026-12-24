@@ -1,14 +1,12 @@
 name: Gerar APK e AAB (Android)
 
-# Como usar: aba Actions > "Gerar APK e AAB (Android)" > Run workflow.
-# Ao criar uma tag (ex.: v1.0.0) o resultado também vai para a página Releases.
+# Duas edições em toda execução:
+# - completa: APK com SMS direto e leitura de SMS (instalar fora da loja)
+# - play: AAB sem permissões de SMS, para a Google Play
+# Ao criar uma tag (ex.: v1.5.0) os arquivos também vão para a página Releases.
+# APK/AAB de release assinados só saem quando o segredo KEYSTORE_BASE64 existe.
 on:
   workflow_dispatch:
-    inputs:
-      sms:
-        description: "Incluir SMS direto e leitura de SMS (APK instalado fora da loja). Desmarque para a versão da Play Store."
-        type: boolean
-        default: true
   push:
     tags: ["v*"]
 
@@ -16,12 +14,22 @@ permissions:
   contents: write
 
 env:
-  # "true" quando o segredo KEYSTORE_BASE64 existe: gera APK e AAB de release assinados.
   HAS_KEYSTORE: ${{ secrets.KEYSTORE_BASE64 != '' }}
 
 jobs:
   build:
+    name: Edição ${{ matrix.edicao }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - edicao: completa
+            apply_args: ""
+            artefato: terminal-launcher-completa
+          - edicao: play
+            apply_args: "--play"
+            artefato: terminal-launcher-play
     steps:
       - uses: actions/checkout@v4
 
@@ -45,13 +53,8 @@ jobs:
           [ -d android ] || npx cap add android
           npx cap sync android
 
-      - name: Aplicar código nativo (SMS e notificações)
-        run: |
-          if [ "${{ github.event.inputs.sms }}" = "false" ]; then
-            python3 tools/apply_native.py --no-sms
-          else
-            python3 tools/apply_native.py
-          fi
+      - name: Aplicar código nativo (edição ${{ matrix.edicao }})
+        run: python3 tools/apply_native.py ${{ matrix.apply_args }}
 
       - name: Aplicar ícones e splash
         run: |
@@ -66,21 +69,25 @@ jobs:
           F=$(ls android/app/build.gradle* | head -1)
           sed -i -E "s/(versionCode[[:space:]]*=?[[:space:]]*)[0-9]+/\1${CODE}/; s/(versionName[[:space:]]*=?[[:space:]]*)\"[^\"]*\"/\1\"${NAME}\"/" "$F"
           grep -nE "versionCode|versionName" "$F"
-          echo "VERSION_NAME=$NAME" >> "$GITHUB_ENV"
 
       - name: Gerar APK de teste (debug)
         working-directory: android
         run: ./gradlew assembleDebug
 
-      - name: Gerar APK e AAB de release
+      - name: Gerar release (completa gera APK, play gera AAB)
         if: env.HAS_KEYSTORE == 'true'
         working-directory: android
-        run: ./gradlew assembleRelease bundleRelease
+        run: |
+          if [ "${{ matrix.edicao }}" = "play" ]; then
+            ./gradlew bundleRelease
+          else
+            ./gradlew assembleRelease
+          fi
 
       - name: Reunir arquivos
         run: |
           mkdir -p dist
-          cp android/app/build/outputs/apk/debug/app-debug.apk dist/terminal-launcher-debug.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk "dist/terminal-launcher-${{ matrix.edicao }}-debug.apk"
 
       - name: Assinar release
         if: env.HAS_KEYSTORE == 'true'
@@ -92,26 +99,24 @@ jobs:
         run: |
           KS="$RUNNER_TEMP/release.jks"
           echo "$KEYSTORE_BASE64" | base64 -d > "$KS"
-
-          # APK: alinhar e assinar
-          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
-          UNSIGNED=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
-          "$BT/zipalign" -p -f 4 "$UNSIGNED" "$RUNNER_TEMP/aligned.apk"
-          "$BT/apksigner" sign --ks "$KS" --ks-key-alias "$KEY_ALIAS" \
-            --ks-pass env:KS_PASS --key-pass env:KEY_PASS \
-            --out dist/terminal-launcher-release.apk "$RUNNER_TEMP/aligned.apk"
-
-          # AAB: assinar com jarsigner (formato aceito pela Play Store)
-          cp android/app/build/outputs/bundle/release/app-release.aab dist/terminal-launcher-release.aab
-          jarsigner -keystore "$KS" -storepass:env KS_PASS -keypass:env KEY_PASS \
-            -sigalg SHA256withRSA -digestalg SHA-256 \
-            dist/terminal-launcher-release.aab "$KEY_ALIAS"
-
+          if [ "${{ matrix.edicao }}" = "play" ]; then
+            cp android/app/build/outputs/bundle/release/app-release.aab dist/terminal-launcher-play-release.aab
+            jarsigner -keystore "$KS" -storepass:env KS_PASS -keypass:env KEY_PASS \
+              -sigalg SHA256withRSA -digestalg SHA-256 \
+              dist/terminal-launcher-play-release.aab "$KEY_ALIAS"
+          else
+            BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+            UNSIGNED=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
+            "$BT/zipalign" -p -f 4 "$UNSIGNED" "$RUNNER_TEMP/aligned.apk"
+            "$BT/apksigner" sign --ks "$KS" --ks-key-alias "$KEY_ALIAS" \
+              --ks-pass env:KS_PASS --key-pass env:KEY_PASS \
+              --out dist/terminal-launcher-completa-release.apk "$RUNNER_TEMP/aligned.apk"
+          fi
           rm -f "$KS"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: terminal-launcher-android
+          name: ${{ matrix.artefato }}
           path: dist/*
 
       - name: Publicar na página Releases
