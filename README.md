@@ -36,7 +36,7 @@ git push -u origin main
 
 ### Antes de começar: troque o ID do app
 
-Em `capacitor.config.json`, troque `"appId": "dev.termlauncher.app"` por um ID seu, no formato `com.seusite.launcher`. O ID não pode mudar depois que o app entrar na Play Store, e a Play Store recusa IDs que começam com `com.example`.
+O `appId` em `capacitor.config.json` é `com.wpcapucho.terminallauncher`. O ID não pode mudar depois que o app entrar na Play Store.
 
 ### APK de teste (sem configurar nada)
 
