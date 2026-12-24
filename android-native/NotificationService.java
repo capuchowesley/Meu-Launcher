@@ -59,6 +59,8 @@ public class NotificationService extends NotificationListenerService {
             if (ex == null) return;
             CharSequence t = ex.getCharSequence(Notification.EXTRA_TITLE);
             CharSequence x = ex.getCharSequence(Notification.EXTRA_TEXT);
+            if (x == null) x = ex.getCharSequence(Notification.EXTRA_BIG_TEXT);
+            if (x == null) x = ex.getCharSequence(Notification.EXTRA_SUB_TEXT);
             if (t == null && x == null) return;
 
             String app = pkg;
